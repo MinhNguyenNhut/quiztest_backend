@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { QueryFilter, Model, Types } from 'mongoose';
 import { CreateQuizDto } from './dto/create-quiz.dto';
 import { UpdateQuizDto } from './dto/update-quiz.dto';
 import { Quiz, QuizDocument } from './schemas/quiz.schema';
@@ -37,6 +37,42 @@ export class QuizService {
         limit,
         totalPages: Math.ceil(total / limit),
       },
+    };
+  }
+
+  async findPublic(search: string, page: number, limit: number) {
+    const safePage = Math.max(Number.isFinite(page) ? page : 1, 1);
+    const safeLimit = Math.min(Math.max(Number.isFinite(limit) ? limit : 9, 1), 50);
+    const term = search.trim();
+
+    const filter: QueryFilter<QuizDocument> = {};
+    if (term) {
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.$or = [
+        { title: { $regex: escaped, $options: 'i' } },
+        { description: { $regex: escaped, $options: 'i' } },
+      ];
+    }
+
+    const [items, total] = await Promise.all([
+      this.quizModel
+        .find(filter)
+        .sort({ updatedAt: -1 })
+        .skip((safePage - 1) * safeLimit)
+        .limit(safeLimit)
+        .lean(),
+      this.quizModel.countDocuments(filter),
+    ]);
+
+    return {
+      data: items.map((i) => ({
+        ...i,
+        id: i._id?.toString(),
+        questionCount: i.questionIds?.length ?? 0,
+      })),
+      total,
+      page: safePage,
+      limit: safeLimit,
     };
   }
 

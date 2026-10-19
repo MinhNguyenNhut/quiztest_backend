@@ -18,6 +18,15 @@ export class QuizController {
     return this.quizService.findAll(Number(page), Number(limit));
   }
 
+  @Get('public')
+  findPublic(
+    @Query('search') search = '',
+    @Query('page') page = '1',
+    @Query('limit') limit = '9',
+  ) {
+    return this.quizService.findPublic(search, Number(page), Number(limit));
+  }
+
   @Get('user/:userId')
   findByUser(
     @Param('userId') userId: string,
