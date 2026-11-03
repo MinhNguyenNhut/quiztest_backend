@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import * as bcrypt from 'bcrypt';
 import { User, UserDocument, UserRole } from './schemas/user.schema';
 
@@ -55,5 +55,19 @@ export class UserService {
       ...(rest as Omit<SafeUser, 'id'>),
       id: id ?? (typeof _id === 'string' || (_id as any)?.toString ? (_id as any).toString() : ''),
     };
+  }
+
+  async getNameById(id?: string | Types.ObjectId | null): Promise<string | undefined> {
+    if (!id || !Types.ObjectId.isValid(id)) return undefined;
+    const user = await this.userModel.findById(id).select('name').lean();
+    return user?.name;
+  }
+
+  // For list endpoints: one query instead of N
+  async getNamesByIds(ids: Array<string | Types.ObjectId | undefined | null>): Promise<Map<string, string>> {
+    const valid = [...new Set(ids.filter((i): i is string | Types.ObjectId => !!i && Types.ObjectId.isValid(i)).map(String))];
+    if (!valid.length) return new Map();
+    const users = await this.userModel.find({ _id: { $in: valid } }).select('name').lean();
+    return new Map(users.map((u) => [u._id.toString(), u.name ?? '']));
   }
 }

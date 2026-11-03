@@ -5,6 +5,7 @@ import { QuizService } from './quiz.service';
 import { QuizController } from './quiz.controller';
 import { Quiz, QuizSchema } from './schemas/quiz.schema';
 import { QuestionModule } from '../question/question.module';
+import { UserModule } from '../user/user.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { QuestionModule } from '../question/question.module';
     ]),
 
     forwardRef(() => QuestionModule),
+    forwardRef(() => UserModule),
   ],
 
   controllers: [QuizController],

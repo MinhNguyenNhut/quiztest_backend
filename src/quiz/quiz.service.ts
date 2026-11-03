@@ -6,12 +6,14 @@ import { UpdateQuizDto } from './dto/update-quiz.dto';
 import { Quiz, QuizDocument } from './schemas/quiz.schema';
 import { Question, QuestionDocument } from '../question/schemas/question.schema';
 import { ReorderQuestionsDto } from './dto/reorder-questions.dto';
+import { UserService } from 'src/user/user.service';
 
 @Injectable()
 export class QuizService {
   constructor(
     @InjectModel(Quiz.name) private quizModel: Model<QuizDocument>,
     @InjectModel(Question.name) private questionModel: Model<QuestionDocument>,
+    private userService: UserService,
   ) { }
 
   async create(dto: CreateQuizDto) {
@@ -79,10 +81,16 @@ export class QuizService {
   async findOne(id: string) {
     const quiz = await this.quizModel.findById(id).lean();
     if (!quiz) throw new NotFoundException('Quiz not found');
-    const questions = await this.questionModel.find({ quizId: quiz._id }).sort({ order: 1 }).lean();
+
+    const [questions, userCreated] = await Promise.all([
+      this.questionModel.find({ quizId: quiz._id }).sort({ order: 1 }).lean(),
+      this.userService.getNameById(quiz.createdBy),
+    ]);
+
     return {
       ...quiz,
       id: quiz._id.toString(),
+      userCreated,
       questions: questions.map((q) => ({ ...q, id: q._id?.toString() })),
       questionCount: questions.length,
     };
