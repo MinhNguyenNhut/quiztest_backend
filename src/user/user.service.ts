@@ -70,4 +70,35 @@ export class UserService {
     const users = await this.userModel.find({ _id: { $in: valid } }).select('name').lean();
     return new Map(users.map((u) => [u._id.toString(), u.name ?? '']));
   }
+
+  async findAllSafe(): Promise<SafeUser[]> {
+    const users = await this.userModel
+      .find()
+      .select('_id name email role')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return users.map((user) => ({
+      id: user._id.toString(),
+      name: user.name,
+      email: user.email,
+      role: user.role,
+    }));
+  }
+
+  async remove(id: string): Promise<SafeUser | null> {
+    const user = await this.userModel
+      .findByIdAndDelete(id)
+      .select('_id name email role')
+      .lean();
+    if (!user) return null;
+
+    return {
+      id: user._id.toString(),
+      name: user.name,
+      email: user.email,
+      role: user.role,
+    };
+  }
+
 }

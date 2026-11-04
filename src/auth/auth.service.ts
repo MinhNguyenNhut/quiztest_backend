@@ -18,7 +18,12 @@ export class AuthService {
     if (existing) {
       throw new UnauthorizedException('Email already registered');
     }
-    const user = await this.users.create(dto.email, dto.password, dto.role ?? UserRole.OWNER, dto.name);
+    const user = await this.users.create(
+      dto.email,
+      dto.password,
+      UserRole.OWNER,
+      dto.name,
+    );
     if (!user) {
       throw new InternalServerErrorException('Failed to create user');
     }

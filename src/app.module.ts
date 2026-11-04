@@ -7,7 +7,7 @@ import { SubmissionModule } from './submission/submission.module';
 import { CandidateModule } from './candidate/candidate.module';
 import { UserModule } from './user/user.module';
 import { AuthModule } from './auth/auth.module';
-import { MeetingModule } from 'meeting/meeting.module';
+import { MeetingModule } from './meeting/meeting.module';
 
 @Module({
   imports: [

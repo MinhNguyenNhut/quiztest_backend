@@ -7,19 +7,19 @@ export type MeetingDocument = HydratedDocument<Meeting>;
 @Schema({ timestamps: true })
 export class Meeting {
   @Prop({ required: true, unique: true, index: true })
-  roomId: string;
+  roomId!: string;
 
   @Prop({ default: 'Untitled meeting' })
-  title: string;
+  title!: string;
 
   @Prop({ required: true })
-  hostId: string;
+  hostId!: string;
 
   @Prop({ default: true })
-  isActive: boolean;
+  isActive!: boolean;
 
   @Prop({ default: 6 })
-  maxParticipants: number;
+  maxParticipants!: number;
 }
 
 export const MeetingSchema = SchemaFactory.createForClass(Meeting);
