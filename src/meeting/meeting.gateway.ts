@@ -13,7 +13,7 @@ import {
 import { DefaultEventsMap, Namespace, Socket } from 'socket.io';
 import { MeetingService, type MeetingChatMessageResponse } from './meeting.service';
 
-// `peers` emits `{ id, name? }[]`; `peer-joined` emits `{ id, name }`.
+// Peer events include participant names and microphone availability/state.
 interface MeetingUser {
   userId: string;
   name: string;
@@ -23,6 +23,8 @@ interface MeetingSocketData {
   ready?: Promise<void>;
   user?: MeetingUser;
   roomId?: string;
+  micAvailable?: boolean;
+  micOn?: boolean;
   chatTimestamps?: number[];
 }
 
@@ -112,6 +114,18 @@ export class MeetingGateway implements OnGatewayConnection, OnGatewayDisconnect 
       return;
     }
     const { roomId } = payload;
+    const joinDetails = payload as {
+      roomId: string;
+      micAvailable?: unknown;
+      micOn?: unknown;
+    };
+    const micAvailable =
+      typeof joinDetails.micAvailable === 'boolean' ? joinDetails.micAvailable : true;
+    client.data.micAvailable = micAvailable;
+    client.data.micOn =
+      micAvailable && typeof joinDetails.micOn === 'boolean'
+        ? joinDetails.micOn
+        : micAvailable;
 
     const meeting = await this.meetingService.findActive(roomId);
     if (!meeting) {
@@ -139,12 +153,19 @@ export class MeetingGateway implements OnGatewayConnection, OnGatewayDisconnect 
     const peers = members.map((id) => ({
       id,
       name: this.server.sockets.get(id)?.data.user?.name,
+      micAvailable: this.server.sockets.get(id)?.data.micAvailable ?? true,
+      micOn: this.server.sockets.get(id)?.data.micOn ?? true,
     }));
     await client.join(roomId);
     client.data.roomId = roomId;
 
     client.emit('peers', peers); // newcomer will send offers to these
-    client.to(roomId).emit('peer-joined', { id: client.id, name: client.data.user.name });
+    client.to(roomId).emit('peer-joined', {
+      id: client.id,
+      name: client.data.user.name,
+      micAvailable: client.data.micAvailable,
+      micOn: client.data.micOn,
+    });
     try {
       const history = await this.meetingService.findChatHistory(roomId);
       client.emit('chat-history', history);
@@ -156,6 +177,33 @@ export class MeetingGateway implements OnGatewayConnection, OnGatewayDisconnect 
       client.emit('chat-error');
     }
     this.logger.log(`${client.data.user.userId} joined ${roomId} (${members.length + 1})`);
+  }
+
+  @SubscribeMessage('mic-state')
+  handleMicState(
+    @ConnectedSocket() client: MeetingSocket,
+    @MessageBody() payload: unknown,
+  ) {
+    const roomId = client.data.roomId;
+    if (
+      !roomId ||
+      typeof payload !== 'object' ||
+      payload === null ||
+      !('available' in payload) ||
+      typeof payload.available !== 'boolean' ||
+      !('enabled' in payload) ||
+      typeof payload.enabled !== 'boolean'
+    ) {
+      return;
+    }
+
+    client.data.micAvailable = payload.available;
+    client.data.micOn = payload.available && payload.enabled;
+    client.to(roomId).emit('mic-state', {
+      id: client.id,
+      available: client.data.micAvailable,
+      enabled: client.data.micOn,
+    });
   }
 
   // ---------- Relay offer / answer / ICE ----------

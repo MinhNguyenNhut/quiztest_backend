@@ -25,6 +25,18 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## AI quiz generation
+
+AI quiz generation uses Gemini's free-tier API. Set these server-side environment
+variables before starting the backend:
+
+- `GEMINI_API_KEY` — create a key in [Google AI Studio](https://aistudio.google.com/app/apikey). Keep this secret on the server; never place it in frontend environment variables.
+- `AI_MODEL` — Gemini model name, defaulting to `gemini-2.5-flash`.
+
+The authenticated `POST /ai/quiz/generate` endpoint is limited to 10 requests per
+user per hour per backend process. Gemini free-tier quotas and model availability
+can change; configure a model available to your API key.
+
 ## Project setup
 
 ```bash

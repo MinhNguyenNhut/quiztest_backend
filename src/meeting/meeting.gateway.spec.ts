@@ -109,4 +109,43 @@ describe('MeetingGateway', () => {
     );
     expect(emit).toHaveBeenCalledWith('chat', savedMessage);
   });
+
+  it('relays microphone mute state only for a joined participant', () => {
+    const emit = jest.fn();
+    const client = createClient() as Parameters<MeetingGateway['handleMicState']>[0] & {
+      data: { roomId: string; micAvailable?: boolean; micOn?: boolean };
+      to: jest.Mock;
+    };
+    client.data.roomId = 'room-123';
+    client.to.mockReturnValue({ emit });
+
+    gateway.handleMicState(client, { available: true, enabled: false });
+
+    expect(client.data.micOn).toBe(false);
+    expect(emit).toHaveBeenCalledWith('mic-state', {
+      id: 'joining-socket',
+      available: true,
+      enabled: false,
+    });
+  });
+
+  it('does not report an enabled microphone when no microphone is available', () => {
+    const emit = jest.fn();
+    const client = createClient() as Parameters<MeetingGateway['handleMicState']>[0] & {
+      data: { roomId: string; micAvailable?: boolean; micOn?: boolean };
+      to: jest.Mock;
+    };
+    client.data.roomId = 'room-123';
+    client.to.mockReturnValue({ emit });
+
+    gateway.handleMicState(client, { available: false, enabled: true });
+
+    expect(client.data.micAvailable).toBe(false);
+    expect(client.data.micOn).toBe(false);
+    expect(emit).toHaveBeenCalledWith('mic-state', {
+      id: 'joining-socket',
+      available: false,
+      enabled: false,
+    });
+  });
 });

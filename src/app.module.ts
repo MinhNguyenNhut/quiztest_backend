@@ -8,6 +8,7 @@ import { CandidateModule } from './candidate/candidate.module';
 import { UserModule } from './user/user.module';
 import { AuthModule } from './auth/auth.module';
 import { MeetingModule } from './meeting/meeting.module';
+import { AiQuizModule } from './ai-quiz/ai-quiz.module';
 
 @Module({
   imports: [
@@ -19,7 +20,8 @@ import { MeetingModule } from './meeting/meeting.module';
     CandidateModule,
     UserModule,
     AuthModule,
-    MeetingModule
+    MeetingModule,
+    AiQuizModule,
   ],
 })
 export class AppModule {}
