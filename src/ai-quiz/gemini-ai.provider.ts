@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AiProvider } from './ai-provider.interface';
+import type { AiProvider, AiSourceImage } from './ai-provider.interface';
 
 interface GeminiUsageMetadata {
   promptTokenCount?: number;
@@ -38,6 +38,21 @@ type AttemptResult =
 
 const RETRYABLE_STATUSES = new Set([500, 502, 503, 504]);
 const SKIP_MODEL_STATUSES = new Set([400, 404]);
+const DEFAULT_FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-2.0-flash-lite',
+  'gemini-2.5-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-3.8-flash',
+  'gemini-3-flash-preview',
+  'gemini-2.0-flash',
+  'gemini-2.5-flash',
+  'gemini-4-hydrogen',
+  'gemini-4-neon',
+  'gemini-4-carbon',
+  'gemini-4-argon',
+].join(',');
 
 @Injectable()
 export class GeminiAiProvider implements AiProvider {
@@ -49,6 +64,7 @@ export class GeminiAiProvider implements AiProvider {
     systemPrompt: string,
     userPrompt: string,
     responseSchema: Record<string, unknown>,
+    sourceImages: AiSourceImage[] = [],
   ): Promise<string> {
     const apiKey = this.configService.get<string>('GEMINI_API_KEY');
     if (!apiKey) {
@@ -59,7 +75,8 @@ export class GeminiAiProvider implements AiProvider {
       'AI_MODEL',
       'gemini-2.5-flash',
     );
-    const fallbackModels = (this.configService.get<string>('AI_FALLBACK_MODELS') ?? '')
+    const fallbackModels = this.configService
+      .get<string>('AI_FALLBACK_MODELS', DEFAULT_FALLBACK_MODELS)
       .split(',')
       .map((m) => m.trim())
       .filter((m) => m.length > 0);
@@ -97,6 +114,7 @@ export class GeminiAiProvider implements AiProvider {
           userPrompt,
           responseSchema,
           deadline - Date.now(),
+          sourceImages,
         );
 
         if (result.kind === 'ok') return result.text;
@@ -151,6 +169,7 @@ export class GeminiAiProvider implements AiProvider {
     userPrompt: string,
     responseSchema: Record<string, unknown>,
     remainingBudgetMs: number,
+    sourceImages: AiSourceImage[],
   ): Promise<AttemptResult> {
     const perCallTimeoutMs = Number(
       this.configService.get<string>('AI_TIMEOUT_MS', '45000'),
@@ -184,6 +203,17 @@ export class GeminiAiProvider implements AiProvider {
     }
 
     const startedAt = Date.now();
+    const parts: Array<Record<string, unknown>> = [{ text: userPrompt }];
+    for (const image of sourceImages) {
+      parts.push({ text: `Uploaded PDF page ${image.pageNumber}:` });
+      parts.push({
+        inlineData: {
+          mimeType: 'image/jpeg',
+          data: image.data,
+        },
+      });
+    }
+
     let response: Response;
     try {
       response = await fetch(endpoint, {
@@ -194,7 +224,7 @@ export class GeminiAiProvider implements AiProvider {
         },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          contents: [{ role: 'user', parts }],
           generationConfig,
         }),
         signal: AbortSignal.timeout(timeoutMs),

@@ -1,7 +1,8 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  IsBoolean,
   IsArray,
   IsIn,
   IsInt,
@@ -9,10 +10,41 @@ import {
   IsString,
   Max,
   MaxLength,
+  Matches,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import { QuestionType } from '../../common/types/question-content.type';
+
+export class AiQuizSourceImageDto {
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  pageNumber!: number;
+
+  @IsString()
+  @MaxLength(250_000)
+  @Matches(/^[A-Za-z0-9+/]+={0,2}$/)
+  data!: string;
+}
+
+export class AiQuizSourcePageDto {
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  pageNumber!: number;
+
+  @IsString()
+  @MaxLength(50_000)
+  text!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(150_000)
+  @Matches(/^[A-Za-z0-9+/]+={0,2}$/)
+  imageData?: string;
+}
 
 const DEFAULT_QUESTION_TYPES = [
   QuestionType.MULTIPLE_CHOICE,
@@ -49,4 +81,22 @@ export class GenerateAiQuizDto {
   @IsString()
   @MaxLength(12000)
   sourceMaterial?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  autoExtractQuestions?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @ValidateNested({ each: true })
+  @Type(() => AiQuizSourceImageDto)
+  sourceImages?: AiQuizSourceImageDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => AiQuizSourcePageDto)
+  sourcePages?: AiQuizSourcePageDto[];
 }

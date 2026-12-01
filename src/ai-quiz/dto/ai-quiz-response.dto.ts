@@ -4,9 +4,11 @@ import {
   IsBoolean,
   IsDefined,
   IsEnum,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -67,6 +69,28 @@ export class AiQuizMatchingPairDto {
   right!: string;
 }
 
+export class AiQuizSourceImageRegionDto {
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  x!: number;
+
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  y!: number;
+
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  width!: number;
+
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  height!: number;
+}
+
 export class AiQuizQuestionDto {
   @IsOptional()
   @IsString()
@@ -86,6 +110,21 @@ export class AiQuizQuestionDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  @IsOptional()
+  @IsString()
+  sourceExamTitle?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  sourceImagePageNumber?: number;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AiQuizSourceImageRegionDto)
+  sourceImageRegion?: AiQuizSourceImageRegionDto;
 
   @IsNumber()
   @Min(1)
@@ -164,4 +203,10 @@ export class AiQuizResponseDto {
   @ValidateNested({ each: true })
   @Type(() => AiQuizQuestionDto)
   questions!: AiQuizQuestionDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AiQuizResponseDto)
+  additionalQuizzes?: AiQuizResponseDto[];
 }

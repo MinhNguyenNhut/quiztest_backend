@@ -32,10 +32,36 @@ variables before starting the backend:
 
 - `GEMINI_API_KEY` — create a key in [Google AI Studio](https://aistudio.google.com/app/apikey). Keep this secret on the server; never place it in frontend environment variables.
 - `AI_MODEL` — Gemini model name, defaulting to `gemini-2.5-flash`.
+- `AI_FALLBACK_MODELS` — optional comma-separated model IDs to try if the primary model times out or is unavailable. If unset, the backend tries a built-in sequence of Flash and other text-generation models. Override it with models supported by your API key; see [Gemini models](https://ai.google.dev/gemini-api/docs/models).
+- `AI_TIMEOUT_MS` — per-model timeout, default `45000`.
+- `AI_TOTAL_TIMEOUT_MS` — maximum time for the complete fallback chain, default `90000`.
 
 The authenticated `POST /ai/quiz/generate` endpoint is limited to 10 requests per
 user per hour per backend process. Gemini free-tier quotas and model availability
 can change; configure a model available to your API key.
+
+The AI quiz page requests all supported question types by default and balances
+the requested types across the selected question count. Images can be uploaded
+in the question editor; the frontend converts them to Base64 data URIs and saves
+them as text in the question's `content.html` (Base64 is encoding, not
+encryption), without using file or object storage. Uploads are limited to 2 MB
+per image. PDF question extraction accepts files up to 50 MB and 200 pages,
+scans the full document in bounded AI batches, and extracts all detected
+questions regardless of the selected count or types. Only AI-selected diagram,
+chart, or illustration regions are cropped from the original PDF and embedded
+with their related questions; full-page question lists and formula text are not
+embedded as images. When a PDF clearly contains multiple exams, questions are
+grouped by the exam title into separate quiz drafts; parts sharing the same exam
+title remain together. Answer keys and solution guides are treated as references,
+not question sources, and repeated question text within the same exam is
+deduplicated. The backend accepts JSON
+bodies up to 75 MB on the PDF extraction endpoint for the bounded page-text and
+image payloads; other JSON endpoints remain limited to 10 MB. AI-generated and
+editor-entered math uses plain notation such
+as `x^2`, `x_1`, `(a+b)/(c+d)`, `sqrt(x)`, `root(3,x)`, `log_2(x)`, and
+`sin(θ)`. The editor includes templates and sample formulas for powers, roots,
+algebra, geometry, logarithms, trigonometry, coordinate geometry, sequences,
+and calculus, and saves the formatted result as HTML.
 
 ## Project setup
 
