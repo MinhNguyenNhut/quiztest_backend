@@ -22,7 +22,7 @@ export class Quiz {
 
   @ApiProperty({ required: false })
   @Prop()
-  estimatedTime?: number; // seconds
+  estimatedTime?: number; // minutes
 
   @ApiProperty({ required: false })
   @Prop()

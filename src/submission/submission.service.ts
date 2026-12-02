@@ -106,7 +106,8 @@ export class SubmissionService {
     if (quiz.estimatedTime && submission.startedAt) {
       const started = new Date(submission.startedAt);
       const elapsed = (Date.now() - started.getTime()) / 1000;
-      if (quiz.estimatedTime > 0 && elapsed > quiz.estimatedTime) {
+      const timeLimitSeconds = quiz.estimatedTime * 60;
+      if (quiz.estimatedTime > 0 && elapsed > timeLimitSeconds) {
         // mark expired
         await this.submissionModel.updateOne({ _id: submission._id }, { $set: { status: 'expired', submittedAt: new Date(), score: totalEarned, percentage } });
         const updated = await this.submissionModel.findById(id).lean();
