@@ -1,12 +1,22 @@
-import { Controller, Get, Post, Body, Patch, Delete, Param } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Delete, Param, UseGuards, Req } from '@nestjs/common';
 import { SubmissionService } from './submission.service';
 import { CreateSubmissionDto } from './dto/create-submission.dto';
 import { SaveAnswerDto } from './dto/save-answer.dto';
 import { SubmitSubmissionDto } from './dto/submit-submission.dto';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { GradeSubmissionDto } from './dto/grade-submission.dto';
+
+interface AuthenticatedRequest {
+  user: {
+    id: string;
+    email: string;
+    role: string;
+  };
+}
 
 @Controller('api/submissions')
 export class SubmissionController {
-  constructor(private readonly submissionService: SubmissionService) {}
+  constructor(private readonly submissionService: SubmissionService) { }
 
   @Post()
   create(@Body() createSubmissionDto: CreateSubmissionDto) {
@@ -46,5 +56,15 @@ export class SubmissionController {
   @Get('quiz/:quizId')
   getByQuiz(@Param('quizId') quizId: string) {
     return this.submissionService.findByQuiz(quizId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch(':id/grade')
+  grade(
+    @Param('id') id: string,
+    @Body() dto: GradeSubmissionDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.submissionService.grade(id, dto, req.user);
   }
 }

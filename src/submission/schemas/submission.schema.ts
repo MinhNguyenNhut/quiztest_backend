@@ -5,6 +5,13 @@ import type { SubmissionStatus } from '../dto/create-submission.dto';
 
 export type SubmissionDocument = Submission & Document;
 
+export interface ManualGrade {
+  score: number;
+  feedback?: string;
+  gradedAt: Date;
+  gradedBy: string;
+}
+
 @Schema({ collection: 'submissions', timestamps: true })
 export class Submission {
   @ApiProperty()
@@ -28,6 +35,13 @@ export class Submission {
     default: {},
   })
   answers!: Record<string, any>;
+
+  @ApiProperty({ type: Object, required: false })
+  @Prop({
+    type: MongooseSchema.Types.Mixed,
+    default: {},
+  })
+  manualGrades!: Record<string, ManualGrade>;
 
   @ApiProperty({ type: [String] })
   @Prop({
