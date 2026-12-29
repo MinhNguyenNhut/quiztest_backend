@@ -40,9 +40,9 @@ export class Quiz {
   @Prop({ type: MongooseSchema.Types.Mixed })
   candidateFieldsConfig?: CandidateFieldsConfigDto;
 
-  @ApiProperty({ type: Object, required: false }) // <-- Add this block
+  @ApiProperty({ type: Object, required: false })
   @Prop({ type: MongooseSchema.Types.Mixed, default: null })
-  settings?: any; 
+  settings?: any;
 
   @ApiProperty({ type: [String] })
   @Prop({ type: [Types.ObjectId], ref: 'Question', default: [] })

@@ -3,8 +3,10 @@ import { Type } from 'class-transformer';
 import {
   IsArray,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import { CandidateFieldsConfigDto } from '../../common/types/candidate-fields.type';
@@ -28,6 +30,7 @@ export class CreateQuizDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsNumber()
+  @Min(0)
   estimatedTime?: number;
 
   @ApiProperty({ required: false })
@@ -46,14 +49,16 @@ export class CreateQuizDto {
   @Type(() => CandidateFieldsConfigDto)
   candidateFieldsConfig?: CandidateFieldsConfigDto;
 
-  @ApiProperty({ type: QuizSettingsDto, required: false }) // <-- Add this
+  @ApiProperty({ type: QuizSettingsDto, required: false })
   @IsOptional()
   @ValidateNested()
+  @IsObject()
   @Type(() => QuizSettingsDto)
   settings?: QuizSettingsDto;
 
   @ApiProperty({ type: [String], required: false })
   @IsOptional()
   @IsArray()
+  @IsString({ each: true })
   questionIds?: string[];
 }

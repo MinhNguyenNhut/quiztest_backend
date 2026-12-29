@@ -16,7 +16,7 @@ export interface ManualGrade {
 export class Submission {
   @ApiProperty()
   @Prop({
-    type: Types.ObjectId,
+    type: MongooseSchema.Types.ObjectId,
     ref: 'Quiz',
     required: true,
   })
@@ -85,6 +85,12 @@ export class Submission {
     default: 'in_progress',
   })
   status!: SubmissionStatus;
+
+  @Prop({ index: true })
+  deviceId?: string;
+
+  @Prop({ index: true })
+  candidateKey?: string;
 
   createdAt!: Date;
   updatedAt!: Date;

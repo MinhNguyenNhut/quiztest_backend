@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { QueryFilter, Model, Types } from 'mongoose';
 import { CreateQuizDto } from './dto/create-quiz.dto';
@@ -152,5 +152,19 @@ export class QuizService {
         totalPages: Math.ceil(total / limit),
       },
     };
+  }
+
+  async assertOwner(quizId: string, userId: string) {
+    const quiz = await this.quizModel.findById(quizId).lean();
+    if (!quiz) throw new NotFoundException('Quiz not found');
+    if (quiz.createdBy !== userId) {
+      throw new ForbiddenException('You do not have permission for this quiz');
+    }
+  }
+
+  async assertQuestionOwner(questionId: string, userId: string) {
+    const question = await this.questionModel.findById(questionId).lean();
+    if (!question) throw new NotFoundException('Question not found');
+    await this.assertOwner(String(question.quizId), userId);
   }
 }

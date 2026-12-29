@@ -49,7 +49,7 @@ export class MeetingService {
     const meeting = await this.meetingModel.findOneAndUpdate(
       { roomId, hostId: userId },
       { isActive: false },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!meeting) throw new NotFoundException('Meeting not found or not the host');
     return meeting;

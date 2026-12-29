@@ -1,4 +1,3 @@
-
 import {
   Injectable,
   NotFoundException,
@@ -18,6 +17,8 @@ import { SubmitSubmissionDto } from './dto/submit-submission.dto';
 import type { AuthUser } from '../auth/jwt.strategy';
 import { GradeSubmissionDto } from './dto/grade-submission.dto';
 
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
 @Injectable()
 export class SubmissionService {
   constructor(
@@ -34,218 +35,120 @@ export class SubmissionService {
   ) { }
 
   async create(dto: CreateSubmissionDto) {
-    const quiz = await this.quizModel.findById(dto.quizId);
+    const quiz = await this.quizModel.findById(dto.quizId).lean();
+    if (!quiz) throw new NotFoundException('Quiz not found');
 
-    if (!quiz) {
-      throw new NotFoundException('Quiz not found');
+    const email = String(dto.candidate?.email ?? '').trim().toLowerCase();
+    const candidateKey = email || `device:${dto.deviceId}`;
+
+    // Resume only on the same browser
+    const unfinished = await this.submissionModel.findOne({
+      quizId: dto.quizId,
+      candidateKey,
+      deviceId: dto.deviceId,
+      status: 'in_progress',
+    });
+
+    if (unfinished) {
+      if (!this.isTimeOver(quiz, unfinished.startedAt)) {
+        return this.toResponse(unfinished.toObject());
+      }
+      // Time is up: close it, then check whether another attempt is allowed
+      await this.submit(String(unfinished._id), {
+        timeSpentSeconds: (quiz.estimatedTime ?? 0) * 60,
+      } as SubmitSubmissionDto);
     }
 
-    const now = new Date();
+    const allowRetry = quiz.settings?.allowRetry ?? false;
+    const limit = allowRetry ? (quiz.settings?.maxAttempts ?? 1) : 1; // 0 = unlimited
+
+    if (limit > 0) {
+      const used = await this.submissionModel.countDocuments({
+        quizId: dto.quizId,
+        candidateKey,
+      });
+      if (used >= limit) {
+        throw new ForbiddenException('You have no attempts left for this quiz.');
+      }
+    }
 
     const created = await this.submissionModel.create({
-      quizId: quiz._id,
+      quizId: new Types.ObjectId(dto.quizId),
       candidate: dto.candidate,
-      answers: {},
-      flags: [],
-      bookmarks: [],
-      manualGrades: {},
-      startedAt: now,
+      deviceId: dto.deviceId,
+      candidateKey,
       status: 'in_progress',
-    } as any);
+      startedAt: new Date(),
+    });
 
-    return created.toJSON();
+    return this.toResponse(created.toObject());
   }
 
   async findOne(id: string) {
-    const submission = await this.submissionModel.findById(id).lean();
-
-    if (!submission) {
-      throw new NotFoundException('Submission not found');
-    }
-
-    return {
-      ...submission,
-      id: submission._id?.toString(),
-    };
+    return this.getResponse(id);
   }
 
   async saveAnswer(id: string, dto: SaveAnswerDto) {
-    const submission = await this.submissionModel.findById(id);
+    const submission = await this.findInProgress(id);
 
-    if (!submission) {
-      throw new NotFoundException('Submission not found');
-    }
-
-    if (submission.status !== 'in_progress') {
-      throw new ForbiddenException('Submission already submitted');
-    }
-
-    const question = await this.questionModel
-      .findById(dto.questionId)
-      .lean();
-
-    if (!question) {
-      throw new NotFoundException('Question not found');
-    }
-
+    const question = await this.questionModel.findById(dto.questionId).lean();
+    if (!question) throw new NotFoundException('Question not found');
     if (question.quizId.toString() !== submission.quizId.toString()) {
       throw new BadRequestException('Question does not belong to quiz');
     }
 
-    const key = `answers.${dto.questionId}`;
+    const quiz = await this.quizModel.findById(submission.quizId).lean();
+    if (!quiz) throw new NotFoundException('Quiz not found');
+    if (this.isTimeOver(quiz, submission.startedAt)) {
+      throw new ForbiddenException('Time is over.');
+    }
 
     await this.submissionModel.updateOne(
       { _id: submission._id },
-      { $set: { [key]: dto.value } },
+      { $set: { [`answers.${dto.questionId}`]: dto.value } },
     );
 
-    const updated = await this.submissionModel.findById(id).lean();
-
-    if (!updated) {
-      throw new NotFoundException('Submission not found after update');
-    }
-
-    return {
-      ...updated,
-      id: updated._id?.toString(),
-    };
+    return this.getResponse(id);
   }
 
   async toggleFlag(id: string, questionId: string) {
-    const submission = await this.submissionModel.findById(id);
-
-    if (!submission) {
-      throw new NotFoundException('Submission not found');
-    }
-
-    const exists = submission.flags.includes(questionId);
-
-    if (exists) {
-      await this.submissionModel.updateOne(
-        { _id: submission._id },
-        { $pull: { flags: questionId } },
-      );
-    } else {
-      await this.submissionModel.updateOne(
-        { _id: submission._id },
-        { $addToSet: { flags: questionId } },
-      );
-    }
-
-    const updated = await this.submissionModel.findById(id).lean();
-
-    if (!updated) {
-      throw new NotFoundException('Submission not found after flag update');
-    }
-
-    return {
-      ...updated,
-      id: updated._id?.toString(),
-    };
+    return this.toggle(id, 'flags', questionId);
   }
 
   async toggleBookmark(id: string, questionId: string) {
-    const submission = await this.submissionModel.findById(id);
-
-    if (!submission) {
-      throw new NotFoundException('Submission not found');
-    }
-
-    const exists = submission.bookmarks.includes(questionId);
-
-    if (exists) {
-      await this.submissionModel.updateOne(
-        { _id: submission._id },
-        { $pull: { bookmarks: questionId } },
-      );
-    } else {
-      await this.submissionModel.updateOne(
-        { _id: submission._id },
-        { $addToSet: { bookmarks: questionId } },
-      );
-    }
-
-    const updated = await this.submissionModel.findById(id).lean();
-
-    if (!updated) {
-      throw new NotFoundException('Submission not found after bookmark update');
-    }
-
-    return {
-      ...updated,
-      id: updated._id?.toString(),
-    };
+    return this.toggle(id, 'bookmarks', questionId);
   }
 
   async submit(id: string, dto?: SubmitSubmissionDto) {
     const submission = await this.submissionModel.findById(id).lean();
-
-    if (!submission) {
-      throw new NotFoundException('Submission not found');
-    }
-
+    if (!submission) throw new NotFoundException('Submission not found');
     if (submission.status !== 'in_progress') {
       throw new BadRequestException('Submission already submitted');
     }
 
     const quiz = await this.quizModel.findById(submission.quizId).lean();
+    if (!quiz) throw new NotFoundException('Quiz not found');
 
-    if (!quiz) {
-      throw new NotFoundException('Quiz not found');
-    }
-
-    const questions = await this.questionModel
-      .find({ quizId: quiz._id })
-      .lean();
+    const questions = await this.questionModel.find({ quizId: quiz._id }).lean();
 
     let totalPossible = 0;
     let totalEarned = 0;
     let hasPendingManualGrade = false;
 
     for (const question of questions) {
-      const questionId = question._id.toString();
-      const answer = (submission.answers ?? {})[questionId];
-      const maxPoints = question.points ?? 1;
-
-      totalPossible += maxPoints;
+      const answer = (submission.answers ?? {})[question._id.toString()];
+      totalPossible += question.points ?? 1;
 
       if (this.isManualQuestion(question.type)) {
-        if (this.hasManualAnswer(answer)) {
-          hasPendingManualGrade = true;
-        }
-
-        // Câu Essay / Short Answer được chấm thủ công.
-        // Chưa có điểm thì tạm tính 0.
+        // Essay / short answer: graded manually, 0 until then
+        if (this.hasManualAnswer(answer)) hasPendingManualGrade = true;
         continue;
       }
 
-      const result = this.gradingService.gradeQuestion(
-        question,
-        answer,
-      );
-
-      totalEarned += result.earned;
+      totalEarned += this.gradingService.gradeQuestion(question, answer).earned;
     }
 
-    const percentage =
-      totalPossible > 0
-        ? Math.round((totalEarned / totalPossible) * 100)
-        : 0;
-
-    // Kiểm tra thời gian làm bài.
-    let isExpired = false;
-
-    if (quiz.estimatedTime && submission.startedAt) {
-      const started = new Date(submission.startedAt);
-      const elapsed = (Date.now() - started.getTime()) / 1000;
-      const timeLimitSeconds = quiz.estimatedTime * 60;
-
-      isExpired =
-        quiz.estimatedTime > 0 &&
-        elapsed > timeLimitSeconds;
-    }
-
-    const status = isExpired
+    const status = this.isTimeOver(quiz, submission.startedAt)
       ? 'expired'
       : hasPendingManualGrade
         ? 'submitted'
@@ -257,102 +160,41 @@ export class SubmissionService {
         $set: {
           status,
           submittedAt: new Date(),
-          score: totalEarned,
-          percentage,
+          score: round2(totalEarned),
+          percentage: totalPossible > 0 ? Math.round((totalEarned / totalPossible) * 100) : 0,
           timeSpentSeconds: dto?.timeSpentSeconds,
         },
       },
     );
 
-    const updated = await this.submissionModel.findById(id).lean();
-
-    if (!updated) {
-      throw new NotFoundException('Submission not found after submit');
-    }
-
-    return {
-      ...updated,
-      id: updated._id?.toString(),
-    };
+    return this.getResponse(id);
   }
 
-  async grade(
-    submissionId: string,
-    dto: GradeSubmissionDto,
-    user: AuthUser,
-  ) {
-    const submission =
-      await this.submissionModel.findById(submissionId);
-
-    if (!submission) {
-      throw new NotFoundException('Submission not found');
-    }
-
+  async grade(submissionId: string, dto: GradeSubmissionDto, user: AuthUser) {
+    const submission = await this.submissionModel.findById(submissionId);
+    if (!submission) throw new NotFoundException('Submission not found');
     if (submission.status === 'in_progress') {
-      throw new BadRequestException(
-        'Cannot grade a submission that is still in progress',
-      );
+      throw new BadRequestException('Cannot grade a submission that is still in progress');
     }
 
-    const quiz = await this.quizModel.findById(submission.quizId);
+    const quiz = await this.assertQuizOwner(String(submission.quizId), user.id);
+    const questions = await this.questionModel.find({ quizId: quiz._id }).lean();
 
-    if (!quiz) {
-      throw new NotFoundException('Quiz not found');
-    }
-
-    // Kiểm tra quyền sở hữu quiz.
-    if (quiz.createdBy !== user.id) {
-      throw new ForbiddenException(
-        'You do not have permission to grade this submission',
-      );
-    }
-
-    // Lấy tất cả câu hỏi của quiz.
-    const questions = await this.questionModel
-      .find({ quizId: quiz._id })
-      .lean();
-
-    const question = questions.find(
-      (item) => item._id.toString() === dto.questionId,
-    );
-
-    if (!question) {
-      throw new NotFoundException(
-        'Question does not belong to this quiz',
-      );
-    }
-
+    const question = questions.find((item) => item._id.toString() === dto.questionId);
+    if (!question) throw new NotFoundException('Question does not belong to this quiz');
     if (!this.isManualQuestion(question.type)) {
-      throw new BadRequestException(
-        'Only essay and short-answer questions can be manually graded',
-      );
+      throw new BadRequestException('Only essay and short-answer questions can be manually graded');
     }
-
-    const answer = submission.answers?.[dto.questionId];
-
-    if (!this.hasManualAnswer(answer)) {
-      throw new BadRequestException(
-        'Cannot grade a question without an answer',
-      );
+    if (!this.hasManualAnswer(submission.answers?.[dto.questionId])) {
+      throw new BadRequestException('Cannot grade a question without an answer');
     }
 
     const maxPoints = question.points ?? 1;
-
-    if (
-      !Number.isFinite(dto.score) ||
-      dto.score < 0 ||
-      dto.score > maxPoints
-    ) {
-      throw new BadRequestException(
-        `Score must be between 0 and ${maxPoints}`,
-      );
+    if (!Number.isFinite(dto.score) || dto.score < 0 || dto.score > maxPoints) {
+      throw new BadRequestException(`Score must be between 0 and ${maxPoints}`);
     }
 
-    // Sao chép dữ liệu điểm đã chấm.
-    const manualGrades = {
-      ...(submission.manualGrades ?? {}),
-    };
-
+    const manualGrades = { ...(submission.manualGrades ?? {}) };
     manualGrades[dto.questionId] = {
       score: dto.score,
       feedback: dto.feedback?.trim() ?? '',
@@ -360,97 +202,113 @@ export class SubmissionService {
       gradedBy: user.id,
     };
 
-    // Tính lại toàn bộ điểm.
     let totalEarned = 0;
     let totalPossible = 0;
     let hasPendingManualGrade = false;
 
     for (const q of questions) {
       const questionId = q._id.toString();
-      const questionMaxPoints = q.points ?? 1;
-      const questionAnswer = submission.answers?.[questionId];
-
-      totalPossible += questionMaxPoints;
+      const answer = submission.answers?.[questionId];
+      totalPossible += q.points ?? 1;
 
       if (this.isManualQuestion(q.type)) {
-        if (!this.hasManualAnswer(questionAnswer)) {
-          // Câu bỏ trống được tính 0, không chờ chấm.
-          continue;
-        }
-
+        if (!this.hasManualAnswer(answer)) continue;
         const manualGrade = manualGrades[questionId];
-
-        if (!manualGrade) {
-          hasPendingManualGrade = true;
-          continue;
-        }
-
-        totalEarned += manualGrade.score;
+        if (manualGrade) totalEarned += manualGrade.score;
+        else hasPendingManualGrade = true;
         continue;
       }
 
-      const result = this.gradingService.gradeQuestion(
-        q,
-        questionAnswer,
-      );
-
-      // Giữ nguyên quy ước điểm của GradingService hiện tại.
-      totalEarned += result.earned;
+      totalEarned += this.gradingService.gradeQuestion(q, answer).earned;
     }
-
-    const percentage =
-      totalPossible > 0
-        ? Math.round((totalEarned / totalPossible) * 100)
-        : 0;
-
-    // Nếu bài đã hết giờ, giữ trạng thái expired trong lúc chờ chấm.
-    // Khi tất cả câu đã chấm, chuyển sang graded.
-    const nextStatus = hasPendingManualGrade
-      ? submission.status === 'expired'
-        ? 'expired'
-        : 'submitted'
-      : 'graded';
 
     submission.manualGrades = manualGrades;
     submission.markModified('manualGrades');
-    submission.score = totalEarned;
-    submission.percentage = percentage;
-    submission.status = nextStatus as any;
-
-    // Mixed field cần markModified để Mongoose nhận thay đổi.
-    submission.markModified('manualGrades');
+    submission.score = round2(totalEarned);
+    submission.percentage =
+      totalPossible > 0 ? Math.round((totalEarned / totalPossible) * 100) : 0;
+    submission.status = hasPendingManualGrade
+      ? submission.status === 'expired' ? 'expired' : 'submitted'
+      : 'graded';
 
     await submission.save();
 
-    return submission.toJSON();
+    return this.toResponse(submission.toObject());
   }
 
-  async remove(id: string) {
+  async remove(id: string, userId: string) {
     const submission = await this.submissionModel.findById(id);
-
-    if (!submission) {
-      throw new NotFoundException('Submission not found');
-    }
-
+    if (!submission) throw new NotFoundException('Submission not found');
+    await this.assertQuizOwner(String(submission.quizId), userId);
     await submission.deleteOne();
-
     return { success: true };
   }
 
-  async findByQuiz(quizId: string) {
+  async findByQuiz(quizId: string, userId: string) {
     if (!Types.ObjectId.isValid(quizId)) {
       throw new BadRequestException('Invalid quizId');
     }
+
+    await this.assertQuizOwner(quizId, userId);
 
     const submissions = await this.submissionModel
       .find({ quizId: new Types.ObjectId(quizId) })
       .sort({ createdAt: -1 })
       .lean();
 
-    return submissions.map((submission) => ({
-      ...submission,
-      id: submission._id?.toString(),
-    }));
+    return submissions.map((submission) => this.toResponse(submission));
+  }
+
+  // ---------- helpers ----------
+
+  private async assertQuizOwner(quizId: string, userId: string) {
+    const quiz = await this.quizModel.findById(quizId).lean();
+    if (!quiz) throw new NotFoundException('Quiz not found');
+    if (String(quiz.createdBy) !== String(userId)) {
+      throw new ForbiddenException('You do not have permission for this quiz');
+    }
+    return quiz;
+  }
+
+  private async findInProgress(id: string) {
+    const submission = await this.submissionModel.findById(id);
+    if (!submission) throw new NotFoundException('Submission not found');
+    if (submission.status !== 'in_progress') {
+      throw new ForbiddenException('Submission already submitted');
+    }
+    return submission;
+  }
+
+  private async toggle(id: string, field: 'flags' | 'bookmarks', questionId: string) {
+    const submission = await this.findInProgress(id);
+    const update = submission[field].includes(questionId)
+      ? { $pull: { [field]: questionId } }
+      : { $addToSet: { [field]: questionId } };
+
+    await this.submissionModel.updateOne({ _id: submission._id }, update);
+    return this.getResponse(id);
+  }
+
+  private async getResponse(id: string) {
+    const submission = await this.submissionModel.findById(id).lean();
+    if (!submission) throw new NotFoundException('Submission not found');
+    return this.toResponse(submission);
+  }
+
+  /** Adds `id` and hides internal fields. */
+  private toResponse(submission: any) {
+    const { deviceId, candidateKey, ...rest } = submission;
+    return { ...rest, id: String(submission._id) };
+  }
+
+  private isTimeOver(
+    quiz: { estimatedTime?: number; settings?: { unlimitedTime?: boolean } },
+    startedAt?: Date | string,
+  ): boolean {
+    const minutes = quiz.estimatedTime ?? 0;
+    if (!startedAt || minutes <= 0 || quiz.settings?.unlimitedTime === true) return false;
+    const deadline = new Date(startedAt).getTime() + minutes * 60_000 + 30_000; // 30s grace
+    return Date.now() > deadline;
   }
 
   private isManualQuestion(type: string): boolean {
@@ -458,28 +316,13 @@ export class SubmissionService {
   }
 
   private hasManualAnswer(answer: any): boolean {
-    if (!answer) {
-      return false;
-    }
-
     const text = answer?.content?.text;
-
-    if (typeof text === 'string' && text.trim()) {
-      return true;
-    }
+    if (typeof text === 'string' && text.trim()) return true;
 
     const html = answer?.content?.html;
-
-    if (typeof html === 'string') {
-      const plainText = html
-        .replace(/<[^>]*>/g, '')
-        .replace(/&nbsp;/gi, ' ')
-        .replace(/&#160;/gi, ' ')
-        .trim();
-
-      return Boolean(plainText);
-    }
-
-    return false;
+    if (typeof html !== 'string') return false;
+    return Boolean(
+      html.replace(/<[^>]*>/g, '').replace(/&nbsp;|&#160;/gi, ' ').trim(),
+    );
   }
 }

@@ -16,4 +16,8 @@ export class CreateSubmissionDto {
 	@ApiProperty({ type: Object })
 	@IsObject()
 	candidate!: Record<string, any>;
+
+	@IsString()
+	@IsNotEmpty()
+	deviceId!: string;
 }

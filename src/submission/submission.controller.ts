@@ -7,11 +7,7 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { GradeSubmissionDto } from './dto/grade-submission.dto';
 
 interface AuthenticatedRequest {
-  user: {
-    id: string;
-    email: string;
-    role: string;
-  };
+  user: { id: string; email: string; role: string };
 }
 
 @Controller('api/submissions')
@@ -19,8 +15,8 @@ export class SubmissionController {
   constructor(private readonly submissionService: SubmissionService) { }
 
   @Post()
-  create(@Body() createSubmissionDto: CreateSubmissionDto) {
-    return this.submissionService.create(createSubmissionDto);
+  create(@Body() dto: CreateSubmissionDto) {
+    return this.submissionService.create(dto);
   }
 
   @Get(':id')
@@ -48,23 +44,21 @@ export class SubmissionController {
     return this.submissionService.submit(id, dto);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.submissionService.remove(id);
+  remove(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    return this.submissionService.remove(id, req.user.id);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get('quiz/:quizId')
-  getByQuiz(@Param('quizId') quizId: string) {
-    return this.submissionService.findByQuiz(quizId);
+  getByQuiz(@Param('quizId') quizId: string, @Req() req: AuthenticatedRequest) {
+    return this.submissionService.findByQuiz(quizId, req.user.id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Patch(':id/grade')
-  grade(
-    @Param('id') id: string,
-    @Body() dto: GradeSubmissionDto,
-    @Req() req: AuthenticatedRequest,
-  ) {
+  grade(@Param('id') id: string, @Body() dto: GradeSubmissionDto, @Req() req: AuthenticatedRequest) {
     return this.submissionService.grade(id, dto, req.user);
   }
 }
